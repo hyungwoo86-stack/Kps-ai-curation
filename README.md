@@ -3,8 +3,8 @@
 한전KPS 해외발전사업처 사업개발부용 **『해외 발전사업정보 AI 큐레이션』** 화면의 정적 배포본입니다.
 PC 웹 브라우저에서 바로 열 수 있도록 서버 없이 동작하도록 빌드했습니다.
 
-- 배포 주소: https://hyungwoo86-stack.github.io/kps-ai-curation/
-- 기준 데이터: 2026.12.09 수집분 18건 · 8대 정보원 (`data.py`의 `TENDERS`·`SOURCES`·`DEFAULT_SETTINGS`를 `window.__STATIC_SEED__`로 내장)
+- 배포 주소: https://hyungwoo86-stack.github.io/Kps-ai-curation/
+- 기준 데이터: 2026.12.10 수집분 22건(접수 중 17건 + 초기 파이프라인·EOI 5건) · 8대 정보원 (`data.py`의 `TENDERS`·`SOURCES`·`DEFAULT_SETTINGS`를 `window.__STATIC_SEED__`로 내장)
 - 원본(피클 앱·사내서버용): `mini-apps/kps-ai-curation/`
 
 ## 서버 없이 동작하는 방식
