@@ -640,17 +640,157 @@ window.__STATIC_SEED__ = {"tenders":[{"id":"iq-ge9e-gt","title":"남부 4개 발
       }
     });
   }
-  function download(name, text){
+  /* ---------- 엑셀(.xlsx) 내려받기 — 외부 라이브러리 없이 OOXML(zip·무압축) 직접 생성 ---------- */
+  var CRC_T = (function(){
+    var t = new Array(256), c, n, k;
+    for(n = 0; n < 256; n++){
+      c = n;
+      for(k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(u8){
+    var c = 0xFFFFFFFF;
+    for(var i = 0; i < u8.length; i++) c = CRC_T[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  function utf8(s){
+    if(window.TextEncoder) return new TextEncoder().encode(s);
+    var out = [], i, ch, ch2, cp;
+    for(i = 0; i < s.length; i++){
+      ch = s.charCodeAt(i);
+      if(ch < 0x80) out.push(ch);
+      else if(ch < 0x800){ out.push(0xC0 | (ch >> 6), 0x80 | (ch & 63)); }
+      else if(ch >= 0xD800 && ch <= 0xDBFF && i + 1 < s.length){
+        ch2 = s.charCodeAt(++i);
+        cp = 0x10000 + ((ch - 0xD800) << 10) + (ch2 - 0xDC00);
+        out.push(0xF0 | (cp >> 18), 0x80 | ((cp >> 12) & 63), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+      } else { out.push(0xE0 | (ch >> 12), 0x80 | ((ch >> 6) & 63), 0x80 | (ch & 63)); }
+    }
+    return new Uint8Array(out);
+  }
+  function zipStore(files){
+    var parts = [], cd = [], off = 0, total = 0, now = new Date();
+    var dosTime = ((now.getHours() & 31) << 11) | ((now.getMinutes() & 63) << 5) | ((Math.floor(now.getSeconds() / 2)) & 31);
+    var dosDate = (((now.getFullYear() - 1980) & 127) << 9) | (((now.getMonth() + 1) & 15) << 5) | (now.getDate() & 31);
+    function u16(v){ return [v & 255, (v >>> 8) & 255]; }
+    function u32(v){ return [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255]; }
+    files.forEach(function(f){
+      var nm = utf8(f.name), data = f.data, crc = crc32(data);
+      var lh = new Uint8Array([].concat([0x50,0x4b,0x03,0x04], u16(20), u16(0x0800), u16(0),
+        u16(dosTime), u16(dosDate), u32(crc), u32(data.length), u32(data.length),
+        u16(nm.length), u16(0)));
+      parts.push(lh, nm, data);
+      total += lh.length + nm.length + data.length;
+      cd.push(new Uint8Array([].concat([0x50,0x4b,0x01,0x02], u16(20), u16(20), u16(0x0800), u16(0),
+        u16(dosTime), u16(dosDate), u32(crc), u32(data.length), u32(data.length),
+        u16(nm.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(off))), nm);
+      off += lh.length + nm.length + data.length;
+    });
+    var cdSize = 0;
+    cd.forEach(function(x){ cdSize += x.length; });
+    var end = new Uint8Array([].concat([0x50,0x4b,0x05,0x06], u16(0), u16(0),
+      u16(files.length), u16(files.length), u32(cdSize), u32(total), u16(0)));
+    var out = new Uint8Array(total + cdSize + end.length), p = 0;
+    parts.concat(cd, [end]).forEach(function(x){ out.set(x, p); p += x.length; });
+    return out;
+  }
+  function xmlEsc(s){
+    return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
+  }
+  function colName(n){
+    var s = "";
+    while(n > 0){ var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
+    return s;
+  }
+  function sheetXML(rows){
+    var out = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+      '<cols><col min="1" max="1" width="10" customWidth="1"/><col min="2" max="2" width="12" customWidth="1"/>' +
+      '<col min="3" max="3" width="60" customWidth="1"/><col min="4" max="6" width="12" customWidth="1"/>' +
+      '<col min="7" max="8" width="11" customWidth="1"/><col min="9" max="9" width="12" customWidth="1"/>' +
+      '<col min="10" max="10" width="34" customWidth="1"/><col min="11" max="11" width="60" customWidth="1"/></cols>' +
+      '<sheetData>';
+    rows.forEach(function(row, r){
+      out += '<row r="' + (r + 1) + '">';
+      row.forEach(function(v, ci){
+        var ref = colName(ci + 1) + (r + 1);
+        if(r === 0){
+          out += '<c r="' + ref + '" s="1" t="inlineStr"><is><t xml:space="preserve">' + xmlEsc(v) + '</t></is></c>';
+        } else if(typeof v === "number" && isFinite(v)){
+          out += '<c r="' + ref + '"' + (ci === 0 ? ' s="2"' : '') + '><v>' + v + '</v></c>';
+        } else {
+          out += '<c r="' + ref + '" t="inlineStr"><is><t xml:space="preserve">' + xmlEsc(v) + '</t></is></c>';
+        }
+      });
+      out += '</row>';
+    });
+    out += '</sheetData>';
+    if(rows.length > 1) out += '<autoFilter ref="A1:' + colName(rows[0].length) + rows.length + '"/>';
+    out += '</worksheet>';
+    return out;
+  }
+  var XLSX_CT = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+    '<Default Extension="xml" ContentType="application/xml"/>' +
+    '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+    '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+    '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+    '</Types>';
+  var XLSX_RELS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
+    '</Relationships>';
+  var XLSX_WB = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+    '<sheets><sheet name="입찰목록" sheetId="1" r:id="rId1"/></sheets></workbook>';
+  var XLSX_WBRELS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
+    '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+    '</Relationships>';
+  var XLSX_STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    '<numFmts count="1"><numFmt numFmtId="164" formatCode="0.00"/></numFmts>' +
+    '<fonts count="2"><font><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="11"/><name val="맑은 고딕"/></font></fonts>' +
+    '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFDCE6F1"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+    '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
+    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+    '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+    '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>' +
+    '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>' +
+    '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+  function xlsxBytes(rows){
+    return zipStore([
+      {name: "[Content_Types].xml", data: utf8(XLSX_CT)},
+      {name: "_rels/.rels", data: utf8(XLSX_RELS)},
+      {name: "xl/workbook.xml", data: utf8(XLSX_WB)},
+      {name: "xl/_rels/workbook.xml.rels", data: utf8(XLSX_WBRELS)},
+      {name: "xl/styles.xml", data: utf8(XLSX_STYLES)},
+      {name: "xl/worksheets/sheet1.xml", data: utf8(sheetXML(rows))}
+    ]);
+  }
+  function download(name, bytes, mime){
     try{
-      var blob = new Blob([text], {type:"text/csv;charset=utf-8"});
+      var blob = new Blob([bytes], {type: mime || "application/octet-stream"});
       var url = URL.createObjectURL(blob);
       var a = document.createElement("a");
       a.href = url; a.download = name;
       document.body.appendChild(a);
       a.click();
       setTimeout(function(){ URL.revokeObjectURL(url); if(a.parentNode) a.parentNode.removeChild(a); }, 1500);
-      toast("CSV 파일을 내려받았어요");
     }catch(e){ toast("내려받기를 지원하지 않는 환경이에요"); }
+  }
+  function downloadXlsx(name, rows){
+    try{
+      download(name, xlsxBytes(rows), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      toast("엑셀(.xlsx) 파일을 내려받았어요");
+    }catch(e){ toast("엑셀 파일을 만들지 못했어요"); }
   }
   function stamp(){
     var d = new Date();
@@ -741,8 +881,10 @@ window.__STATIC_SEED__ = {"tenders":[{"id":"iq-ge9e-gt","title":"남부 4개 발
       byPlant[t.plant_type] = (byPlant[t.plant_type] || 0) + 1;
     });
     var h = "";
-    h += '<div class="page-h"><h1>수집·판정 현황</h1><p>' + esc(META.dataset_label || "") +
-      " 수집분 · 4대 기준(발전원·역무·참가자격·공고상태) 가중 판정 · 임계값 " + fmt2(num(SET.threshold, .6)) + "</p></div>";
+    var lbl = String(META.dataset_label || "");
+    if(lbl && lbl.indexOf("수집분") < 0) lbl += " 수집분";
+    h += '<div class="page-h"><h1>수집·판정 현황</h1><p>' + esc(lbl) +
+      " · 4대 기준(발전원·역무·참가자격·공고상태) 가중 판정 · 임계값 " + fmt2(num(SET.threshold, .6)) + "</p></div>";
 
     h += '<section class="kpis">';
     h += kpi("dash-total", "오늘 수집", c.total, "건", "", "8대 정보원 · " + esc(META.dataset_stamp || ""), "all");
@@ -797,7 +939,7 @@ window.__STATIC_SEED__ = {"tenders":[{"id":"iq-ge9e-gt","title":"남부 4개 발
        "수집분 전체. 규칙 필터(제외 국가·키워드) 적용 결과 포함") + "</p></div>";
 
     h += '<div class="bar-tools"><span class="muted" id="listCount">' + base.length + "건</span>" +
-      '<button class="btn sm navy" id="csvBtn" type="button">⇩ 엑셀(CSV) 내려받기</button></div>';
+      '<button class="btn sm navy" id="csvBtn" type="button">⇩ 엑셀(.xlsx) 내려받기</button></div>';
 
     h += '<div class="filters">' +
       '<select id="fCountry" aria-label="국가">' + optionsHTML(uniq("country"), FILTER.country) + "</select>" +
@@ -854,26 +996,22 @@ window.__STATIC_SEED__ = {"tenders":[{"id":"iq-ge9e-gt","title":"남부 4개 발
       .filter(function(el){ return !el.hidden; })
       .map(function(el){ return el.getAttribute("data-id"); });
   }
-  function csvOf(ids){
+  function xlsxRows(ids){
     var head = ["부합확률", "국가", "사업명", "발전원", "유형", "역무", "출처", "상태", "마감일", "발주처", "원문링크"];
-    var lines = [head.join(",")];
+    var rows = [head];
     ids.forEach(function(id){
       var t = byId(id);
       if(!t) return;
-      var row = [scoreText(t), t.country, t.title, t.plant_type, t.type, t.scope_label,
-                 t.source, statusLabel(t), t.deadline || "", t.buyer, t.link];
-      lines.push(row.map(function(v){
-        var s = String(v == null ? "" : v);
-        return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-      }).join(","));
+      rows.push([Math.round(scoreOf(t) * 100) / 100, t.country, t.title, t.plant_type, t.type, t.scope_label,
+                 t.source, statusLabel(t), t.deadline || "", t.buyer, t.link]);
     });
-    return "\ufeff" + lines.join("\r\n");
+    return rows;
   }
   function exportVisible(){
     var ids = visibleIds();
     if(!ids.length){ toast("내보낼 공고가 없어요"); return; }
-    var name = "해외발전사업정보_" + ({watch:"관심공고", review:"검토대상", all:"전체"}[VIEW] || "목록") + "_" + stamp() + ".csv";
-    download(name, csvOf(ids));
+    var name = "해외발전사업정보_" + ({watch:"관심공고", review:"검토대상", all:"전체"}[VIEW] || "목록") + "_" + stamp() + ".xlsx";
+    downloadXlsx(name, xlsxRows(ids));
   }
 
   /* ---------- detail ---------- */
@@ -1108,7 +1246,7 @@ window.__STATIC_SEED__ = {"tenders":[{"id":"iq-ge9e-gt","title":"남부 4개 발
       }).join("") + "</tbody></table></section>";
     h += "</div>";
 
-    h += '<section class="card pad" style="margin-bottom:12px"><div class="sec-h"><h2>목록 내려받기</h2><span class="hint">CSV · UTF-8 BOM(엑셀 한글 깨짐 방지)</span></div>' +
+    h += '<section class="card pad" style="margin-bottom:12px"><div class="sec-h"><h2>목록 내려받기</h2><span class="hint">엑셀(.xlsx) 바로 내려받기 · 별도 설치 없이 열림</span></div>' +
       '<div class="exp-grid">' +
       '<button class="exp" data-exp="watch" type="button"><span>관심공고 목록 <span class="s">' + c.watch + "건</span></span><span>⇩</span></button>" +
       '<button class="exp" data-exp="review" type="button"><span>검토 대상 목록 <span class="s">' + c.review + "건</span></span><span>⇩</span></button>" +
@@ -1140,7 +1278,7 @@ window.__STATIC_SEED__ = {"tenders":[{"id":"iq-ge9e-gt","title":"남부 4개 발
         }
         var ids = sorted(k === "all" ? ST : ST.filter(function(t){ return bucketOf(t) === k; })).map(function(t){ return t.id; });
         if(!ids.length){ toast("내보낼 공고가 없어요"); return; }
-        download("해외발전사업정보_" + ({watch:"관심공고", review:"검토대상", all:"전체"}[k]) + "_" + stamp() + ".csv", csvOf(ids));
+        downloadXlsx("해외발전사업정보_" + ({watch:"관심공고", review:"검토대상", all:"전체"}[k]) + "_" + stamp() + ".xlsx", xlsxRows(ids));
       });
     });
   }
