@@ -856,7 +856,8 @@ window.__STATIC_SEED__ = {"tenders":[{"id":"iq-ge9e-gt","title":"남부 4개 발
   }
 
   /* ---------- dashboard ---------- */
-  function distHTML(map, total){
+  function distHTML(map, unit){
+    var u = unit || "개국";
     var keys = Object.keys(map).sort(function(a, b){ return map[b] - map[a]; });
     var max = keys.length ? map[keys[0]] : 1;
     var h = "";
@@ -865,7 +866,7 @@ window.__STATIC_SEED__ = {"tenders":[{"id":"iq-ge9e-gt","title":"남부 4개 발
         Math.max(6, Math.round(map[k] / max * 100)) + '%"></i></span><span class="ct">' + map[k] + "</span></div>";
     });
     var rest = keys.length - 7;
-    if(rest > 0) h += '<div class="dist-row"><span class="nm">기타 ' + rest + '개국</span><span class="tr"><i style="width:8%"></i></span><span class="ct">—</span></div>';
+    if(rest > 0) h += '<div class="dist-row"><span class="nm">기타 ' + rest + u + '</span><span class="tr"><i style="width:8%"></i></span><span class="ct">—</span></div>';
     return h;
   }
   function dashHTML(){
@@ -895,7 +896,7 @@ window.__STATIC_SEED__ = {"tenders":[{"id":"iq-ge9e-gt","title":"남부 4개 발
 
     h += '<div class="g2" style="margin-bottom:12px">';
     h += '<section class="card pad"><div class="sec-h"><h2>국가별 분포</h2><span class="hint">' + Object.keys(byCountry).length + "개국</span></div><div class=\"dist\">" + distHTML(byCountry) + "</div></section>";
-    h += '<section class="card pad"><div class="sec-h"><h2>발전원별 분포</h2><span class="hint">설비 유형</span></div><div class="dist">' + distHTML(byPlant) + "</div></section>";
+    h += '<section class="card pad"><div class="sec-h"><h2>발전원별 분포</h2><span class="hint">설비 유형</span></div><div class="dist">' + distHTML(byPlant, "개") + "</div></section>";
     h += "</div>";
 
     h += '<section class="card pad" style="margin-bottom:12px"><div class="sec-h"><h2>최근 관심공고</h2>' +
