@@ -1309,14 +1309,23 @@ window.__STATIC_SEED__ = {"tenders":[{"id":"iq-ge9e-gt","title":"남부 4개 발
   }
   function rcpSave(list){ SET.recipients = list.join(", "); }
   function rcpAdd(v){
-    v = String(v || "").trim().replace(/^[<\s]+|[>\s]+$/g, "");
-    if(!v){ toast("추가할 이메일을 입력해 주세요"); return false; }
-    if(!RE_MAIL.test(v)){ toast("이메일 형식을 확인해 주세요 — 예: hong@kps.co.kr"); return false; }
-    var list = rcpList();
-    for(var i = 0; i < list.length; i++){
-      if(list[i].toLowerCase() === v.toLowerCase()){ toast("이미 추가된 수신자예요"); return false; }
-    }
-    list.push(v); rcpSave(list); return true;
+    var list = rcpList(), added = 0, bad = [], dup = 0;
+    String(v || "").replace(/[;\n\t]/g, ",").split(/[,\s]+/).forEach(function(raw){
+      var a = raw.trim().replace(/^[<"']+|[>"']+$/g, "");
+      if(!a) return;
+      if(!RE_MAIL.test(a)){ bad.push(a); return; }
+      for(var i = 0; i < list.length; i++){
+        if(list[i].toLowerCase() === a.toLowerCase()){ dup++; return; }
+      }
+      list.push(a); added++;
+    });
+    if(added) rcpSave(list);
+    if(added && bad.length){ toast(added + "명 추가 · 형식을 확인하세요: " + bad.join(", ")); return true; }
+    if(added) return true;
+    if(bad.length){ toast("이메일 형식을 확인해 주세요 — 예: hong@kps.co.kr"); return false; }
+    if(dup){ toast("이미 추가된 수신자예요"); return false; }
+    toast("추가할 이메일을 입력해 주세요");
+    return false;
   }
 
   function settingsHTML(){
